@@ -6,10 +6,10 @@
 Adafruit_PWMServoDriver pwm1 = Adafruit_PWMServoDriver(&Wire, 0x40);
 Adafruit_PWMServoDriver pwm2 = Adafruit_PWMServoDriver(&Wire, 0x41);
 
-#define tempo_letra 4000 //Tempo que a letra fica configurada (em ms)
-#define numeroCelulas 4 //Numero de celulas conecta
-#define SERVOMIN  205 // Pulso mínimo (~1ms)
-#define SERVOMAX  409 // Pulso máximo (~2ms)
+#define tempo_letra 3000 // Tempo que cada letra ficará configurada (ms)
+#define numeroCelulas 1 // Número de células conectadas
+#define SERVOMIN  280    // Pulso mínimo (~1ms)
+#define SERVOMAX  330    // Pulso máximo (~2ms)
 
 // Definições WebServer
 const char* ssid = "PET ELÉTRICA UFBA";
@@ -17,18 +17,22 @@ const char* password = "12345678";
 
 AsyncWebServer server(80);
 
-// Declarando as funções
+// Variável global para armazenar a última mensagem recebida
+String mensagemRecebida = "";
+bool novaMensagem = false;
+
+// Funções
 void analisarCaractere(String inputMessage);
 void testaSistema();
-String completarString(String s);  // Declaração da função faltante
+String completarString(String s);
 String ajustaStringNumero(String entrada);
 
 void setup() {
   Serial.begin(9600);
-  Serial.println("16 channel PWM test!");
-  
+  Serial.println("Iniciando Display Braille...");
+
   pwm1.begin();
-  pwm1.setPWMFreq(50);  // Frequência típica para servos (50 Hz)
+  pwm1.setPWMFreq(50);
   pwm2.begin();
   pwm2.setPWMFreq(50);
 
@@ -63,128 +67,178 @@ void setup() {
     request->send(200, "text/html", html);
   });
 
-  // Corrigido: estava faltando um fechamento de bloco aqui
+  // Página de envio de dados
   server.on("/get", HTTP_GET, [](AsyncWebServerRequest *request) {
-    String inputMessage;
     if (request->hasParam("input1")) {
-      inputMessage = request->getParam("input1")->value();
-      Serial.println(inputMessage);
+      mensagemRecebida = request->getParam("input1")->value();
+      novaMensagem = true; // avisa ao loop que chegou mensagem
 
-      String html = "A mensagem enviada para o Display Braille foi: " + inputMessage +
+      Serial.println("Mensagem recebida do servidor:");
+      Serial.println(mensagemRecebida);
+
+      String html = "A mensagem enviada para o Display Braille foi: " + mensagemRecebida +
                     "<br><a href=\"/\">Voltar para a Página Inicial</a>";
       request->send(200, "text/html", html);
-
-      // Opcional: Chamar função aqui para ativar os servos, se quiser:
-      // inputMessage = completarString(inputMessage);
-      // analisarCaractere(inputMessage);
     }
-  }); // <<--- este fechamento estava faltando
+  });
 
   server.begin();
   Serial.println("Servidor iniciado");
 }
 
 void loop() {
-  if (Serial.available() > 0) {
-    delay(1000);
-    String inputMessage = Serial.readString();
-    inputMessage = ajustaStringNumero(inputMessage);
-    inputMessage = completarString(inputMessage);
-    analisarCaractere(inputMessage);
+  // Processa a mensagem somente aqui
+  if (novaMensagem) {
+    novaMensagem = false;
+
+    String msg = ajustaStringNumero(mensagemRecebida);
+    msg = completarString(msg);
+    analisarCaractere(msg);
+
+    mensagemRecebida = ""; // limpa depois de processar
   }
 }
 
-//Função que faz a identificação do numero
+// Função que ajusta números
 String ajustaStringNumero(String entrada) {
   String saida = "";
   for (int i = 0; i < entrada.length(); i++) {
     char c = entrada[i];
     
     if (isDigit(c)) {
-      // Se o caractere anterior não for um número, adiciona o "L" invertido (símbolo Unicode U+2143)
       if (i == 0 || !isDigit(entrada[i - 1])) {
-        saida += "*"; // L invertido
+        saida += "*"; // marcador de número
       }
       saida += c;
 
-      // Verifica o próximo caractere
-      //if (i < entrada.length() - 1) {
-      //  char proximo = entrada[i + 1];
-      //  if (!isDigit(proximo) && proximo != ' ') {
-      //    saida += ';';
-      //  }
-      //}
+      if (i < entrada.length() - 1) {
+        char proximo = entrada[i + 1];
+        if (!isDigit(proximo) && proximo != ' ') {
+          saida += ';';
+        }
+      }
     } else {
       saida += c;
     }
   }
-  
   return saida;
 }
-// Função para completar string
+
+// Completa string para múltiplos de numeroCelulas
 String completarString(String s) {
   int resto = s.length() % numeroCelulas;
   if (resto != 0) {
-    int faltando = 4 - resto;
+    int faltando = numeroCelulas - resto;
     for (int i = 0; i < faltando; i++) {
       s += ' ';
     }
   }
   return s;
 }
+
 // Testa todos os servos
-void testaSistema() {
+void testaSistema (){
   for (int i = 0; i < 15; i++) {
-    pwm1.setPWM(i, 0, SERVOMIN); pwm2.setPWM(i, 0, SERVOMIN);
+    if (i>=0 && i<3 || i>=6 && i<9) {
+      pwm1.setPWM(i, 0, SERVOMIN); pwm2.setPWM(i, 0, SERVOMIN);
+    } else {
+      pwm1.setPWM(i, 0, SERVOMAX); pwm2.setPWM(i, 0, SERVOMAX);
+    }
     delay(2);
   }
   delay(1500);
+
   for (int i = 0; i < 15; i++) {
-    pwm1.setPWM(i, 0, SERVOMAX); pwm2.setPWM(i, 0, SERVOMAX);
+    if (i>=0 && i<3 || i>=6 && i<9) {
+      pwm1.setPWM(i, 0, SERVOMAX); pwm2.setPWM(i, 0, SERVOMAX);
+    } else {
+      pwm1.setPWM(i, 0, SERVOMIN); pwm2.setPWM(i, 0, SERVOMIN);
+    }
     delay(2);
   }
   delay(1500);
+
   for (int i = 0; i < 15; i++) {
-    pwm1.setPWM(i, 0, SERVOMIN); pwm2.setPWM(i, 0, SERVOMIN);
+    if (i>=0 && i<3 || i>=6 && i<9) {
+      pwm1.setPWM(i, 0, SERVOMIN); pwm2.setPWM(i, 0, SERVOMIN);
+    } else {
+      pwm1.setPWM(i, 0, SERVOMAX); pwm2.setPWM(i, 0, SERVOMAX);
+    }
     delay(2);
   }
 }
-//Aciona os pinos
+
+// Processa caractere e aciona servos
 void analisarCaractere(String inputMessage) {
   for (int k = 0; k < inputMessage.length(); k += numeroCelulas) {
-    Serial.println(k);
     int posicaogeral = k;
-    int ajust1 = 0; int ajust2 = 0;
+    int ajust1 = 0, ajust2 = 0;
+
     for (int i = 0; i < numeroCelulas; i++) {
       char inputChar = inputMessage.charAt(posicaogeral + i);
+
       if (i <= 1) {
-        if (strchr("abcdefghklmnopqruvxyz12345678", inputChar)) pwm1.setPWM(ajust1, 0, SERVOMAX);
-        if (strchr("bfghijlpqrstvw026789", inputChar)) pwm1.setPWM(ajust1 + 1, 0, SERVOMAX);
-        if (strchr("klmnopqrstuvxyz*", inputChar)) pwm1.setPWM(ajust1 + 2, 0, SERVOMAX);
-        if (strchr("cdfgijmnpqstwxy034679*", inputChar)) pwm1.setPWM(ajust1 + 3, 0, SERVOMAX);
-        if (strchr("deghjnoqrtwyz04578*", inputChar)) pwm1.setPWM(ajust1 + 4, 0, SERVOMAX);
-        if (strchr("uvwxyz*", inputChar)) pwm1.setPWM(ajust1 + 5, 0, SERVOMAX);
+        if (strchr("abcdefghklmnopqruvxyz12345678", inputChar)) {
+          pwm1.setPWM(ajust1, 0, SERVOMAX);
+        }
+        if (strchr("bfghijlpqrstvw026789;", inputChar)) {
+          pwm1.setPWM(ajust1+1, 0, SERVOMAX);
+        }
+        if (strchr("klmnopqrstuvxyz*;", inputChar)) {
+          pwm1.setPWM(ajust1+2, 0, SERVOMAX);
+        }
+        if (strchr("cdfgijmnpqstwxy034679*", inputChar)) {
+          pwm1.setPWM(ajust1+3, 0, SERVOMIN);
+        }
+        if (strchr("deghjnoqrtwyz04578*", inputChar)) {
+          pwm1.setPWM(ajust1+4, 0, SERVOMIN);
+        }
+        if (strchr("uvwxyz*", inputChar)) {
+          pwm1.setPWM(ajust1+5, 0, SERVOMIN);
+        }
         ajust1 = 6;
       } else {
-        if (strchr("abcdefghklmnopqruvxyz12345678", inputChar)) pwm2.setPWM(ajust2, 0, SERVOMAX);
-        if (strchr("bfghijlpqrstvw026789", inputChar)) pwm2.setPWM(ajust2 + 1, 0, SERVOMAX);
-        if (strchr("klmnopqrstuvxyz*", inputChar)) pwm2.setPWM(ajust2 + 2, 0, SERVOMAX);
-        if (strchr("cdfgijmnpqstwxy034679*", inputChar)) pwm2.setPWM(ajust2 + 3, 0, SERVOMAX);
-        if (strchr("deghjnoqrtwyz04578*", inputChar)) pwm2.setPWM(ajust2 + 4, 0, SERVOMAX);
-        if (strchr("uvwxyz*", inputChar)) pwm2.setPWM(ajust2 + 5, 0, SERVOMAX);
+        if (strchr("abcdefghklmnopqruvxyz12345678", inputChar)) {
+            pwm2.setPWM(ajust2, 0, SERVOMAX);
+          }
+          if (strchr("bfghijlpqrstvw026789;", inputChar)) {
+            pwm2.setPWM(ajust2+1, 0, SERVOMAX);
+          }
+          if (strchr("klmnopqrstuvxyz*;", inputChar)) {
+            pwm2.setPWM(ajust2+2, 0, SERVOMAX);
+          }
+          if (strchr("cdfgijmnpqstwxy034679*", inputChar)) {
+            pwm2.setPWM(ajust2+3, 0, SERVOMIN);
+          }
+          if (strchr("deghjnoqrtwyz04578*", inputChar)) {
+            pwm2.setPWM(ajust2+4, 0, SERVOMIN);
+          }
+          if (strchr("uvwxyz*", inputChar)) {
+            pwm2.setPWM(ajust2+5, 0, SERVOMIN);
+          }
         ajust2 = 6;
       }
     }
 
-    delay(tempo_letra); // Mantém posição por 4s
+    delay(tempo_letra);
+
     for (int i = 0; i < 15; i++) {
-      pwm1.setPWM(i, 0, SERVOMIN); pwm2.setPWM(i, 0, SERVOMIN);
+      if (i>=0 && i<3 || i>=6 && i<9) {
+        pwm1.setPWM(i, 0, SERVOMIN); pwm2.setPWM(i, 0, SERVOMIN);
+      } else {
+        pwm1.setPWM(i, 0, SERVOMAX); pwm2.setPWM(i, 0, SERVOMAX);
+      }
       delay(2);
     }
   }
 
+  // Retorna todos os servos à posição inicial
   for (int i = 0; i < 15; i++) {
-    pwm1.setPWM(i, 0, SERVOMIN); pwm2.setPWM(i, 0, SERVOMIN);
+    if (i>=0 && i<3 || i>=6 && i<9) {
+      pwm1.setPWM(i, 0, SERVOMIN); pwm2.setPWM(i, 0, SERVOMIN);
+    } else {
+      pwm1.setPWM(i, 0, SERVOMAX); pwm2.setPWM(i, 0, SERVOMAX);
+    }
     delay(2);
   }
   delay(1500);
